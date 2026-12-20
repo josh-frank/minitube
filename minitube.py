@@ -20,7 +20,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
 ROOT = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+PORT = 8000
+for _arg in sys.argv[1:]:  # usage: minitube.py [directory] [port]  (either order)
+    if _arg.isdigit():
+        PORT = int(_arg)
+    elif os.path.isdir(os.path.expanduser(_arg)):
+        ROOT = os.path.realpath(os.path.expanduser(_arg))
+    else:
+        sys.exit(f"minitube: '{_arg}' is not a directory or a port number")
 EXTS = {".mp4", ".m4v", ".webm", ".mkv", ".mov"}
 THUMBS = os.path.join(ROOT, ".minitube_thumbs")
 FFMPEG = shutil.which("ffmpeg")
@@ -33,7 +40,7 @@ mimetypes.add_type("video/mp4", ".m4v")
 
 def scan():
     out = []
-    for dirpath, dirnames, filenames in os.walk(ROOT):
+    for dirpath, dirnames, filenames in os.walk(ROOT, onerror=lambda e: print(f"minitube: can't read {e.filename}: {e.strerror}")):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
         for name in sorted(filenames):
             stem, ext = os.path.splitext(name)
@@ -291,6 +298,22 @@ def lan_ip():
 if __name__ == "__main__":
     n = len(scan())
     print(f"minitube: serving {n} video(s) from {ROOT}")
+    if n == 0:
+        try:
+            seen = {}
+            for _dp, _dn, _fn in os.walk(ROOT):
+                for _f in _fn:
+                    _e = os.path.splitext(_f)[1].lower() or "(none)"
+                    seen[_e] = seen.get(_e, 0) + 1
+            if not seen:
+                print("          Folder looks empty (or macOS is hiding it: check System Settings >")
+                print("          Privacy & Security > Files and Folders / Full Disk Access for Terminal).")
+            else:
+                top = ", ".join(f"{e} x{c}" for e, c in sorted(seen.items(), key=lambda x: -x[1])[:8])
+                print(f"          No supported videos. File types found: {top}")
+                print(f"          Supported: {', '.join(sorted(EXTS))}")
+        except OSError as e:
+            print(f"          Can't read the folder: {e}")
     print(f"          http://{lan_ip()}:{PORT}")
     if not FFMPEG:
         print("          (ffmpeg not found: no thumbnails. `sudo apt install ffmpeg` to enable)")
